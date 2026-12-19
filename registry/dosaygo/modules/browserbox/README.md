@@ -14,7 +14,7 @@ Run [BrowserBox](https://browserbox.io) remote browser isolation in a Coder work
 module "browserbox" {
   count            = data.coder_workspace.me.start_count
   source           = "registry.coder.com/dosaygo/browserbox/coder"
-  version          = "1.1.0"
+  version          = "1.2.0"
   agent_id         = coder_agent.main.id
   accept_agreement = true
   license_key_file = "/run/secrets/browserbox-license.key"
@@ -92,7 +92,7 @@ Set `policy` to a [BrowserBox policy](https://docs.browserbox.io/policy/) as JSO
 module "browserbox" {
   count            = data.coder_workspace.me.start_count
   source           = "registry.coder.com/dosaygo/browserbox/coder"
-  version          = "1.0.0"
+  version          = "1.2.0"
   agent_id         = coder_agent.main.id
   accept_agreement = true
   license_key_file = "/run/secrets/browserbox-license.key"
@@ -135,7 +135,7 @@ This is not a lockdown of the workspace. Anyone who can run `docker` in the work
 module "browserbox" {
   count            = data.coder_workspace.me.start_count
   source           = "registry.coder.com/dosaygo/browserbox/coder"
-  version          = "1.1.0"
+  version          = "1.2.0"
   agent_id         = coder_agent.main.id
   accept_agreement = true
   license_key_file = "/run/secrets/browserbox-license.key"
@@ -157,7 +157,7 @@ Override `image` and set `pull_image = false`. The module then runs every `docke
 module "browserbox" {
   count            = data.coder_workspace.me.start_count
   source           = "registry.coder.com/dosaygo/browserbox/coder"
-  version          = "1.1.0"
+  version          = "1.2.0"
   agent_id         = coder_agent.main.id
   accept_agreement = true
   license_key_file = "/run/secrets/browserbox-license.key"
