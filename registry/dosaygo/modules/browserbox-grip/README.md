@@ -101,7 +101,7 @@ resource "docker_container" "workspace" {
 }
 ```
 
-Grip recognises a machine by `/etc/machine-id` among other things, and container workspaces built from the same image share that file. In a workspace that does not run systemd, the module therefore **replaces `/etc/machine-id`** with an id derived from the Coder workspace id, so that each workspace is its own activation. That needs root or passwordless `sudo`. Without it the script prints a warning, the workspaces share one activation, and stopping one ends it for the others.
+If the workspace's `/etc/machine-id` is missing or empty, the start script creates it, as systemd does on first boot (this needs root or passwordless `sudo`), and it never changes an existing id.
 
 ## Security
 

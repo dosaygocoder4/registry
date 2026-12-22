@@ -22,19 +22,21 @@ if [ ! -x "$${GRIP}" ]; then
   exit 1
 fi
 
-# Grip ties an activation to /etc/machine-id, which container workspaces built from one image share. Give each
-# container workspace its own id, derived from the Coder workspace id, so that each one counts as one activation
-# and stopping one does not release another's. A machine that runs systemd has its own id and is left alone.
-if [ "$(cat /proc/1/comm 2>/dev/null)" != "systemd" ]; then
+# Grip identifies a machine by /etc/machine-id, which many container images ship without. Create it only when it is
+# missing or empty, as systemd does on first boot; never change an existing id. The id is derived from the Coder
+# workspace id, so it is the same each time this workspace's container is rebuilt.
+if [ -s "$${MACHINE_ID_FILE}" ]; then
+  echo "$${MACHINE_ID_FILE} already has an id; leaving it unchanged."
+else
   machine_id="$(printf 'coder-workspace:%s' "$${ARG_WORKSPACE_ID}" | sha256sum | cut -c1-32)"
-  if [ "$(cat "$${MACHINE_ID_FILE}" 2>/dev/null)" != "$${machine_id}" ]; then
-    as_root=(sudo -n)
-    if [ "$(id -u)" = "0" ]; then
-      as_root=(env)
-    fi
-    if ! echo "$${machine_id}" | "$${as_root[@]}" tee "$${MACHINE_ID_FILE}" >/dev/null; then
-      echo "Warning: could not write $${MACHINE_ID_FILE} (needs root or passwordless sudo). Workspaces from the same image will share one Grip activation, and stopping one releases it for the others." >&2
-    fi
+  as_root=(sudo -n)
+  if [ "$(id -u)" = "0" ]; then
+    as_root=(env)
+  fi
+  if echo "$${machine_id}" | "$${as_root[@]}" tee "$${MACHINE_ID_FILE}" >/dev/null; then
+    echo "Created $${MACHINE_ID_FILE}, which was missing or empty."
+  else
+    echo "Warning: $${MACHINE_ID_FILE} is missing or empty and could not be created (needs root or passwordless sudo)." >&2
   fi
 fi
 

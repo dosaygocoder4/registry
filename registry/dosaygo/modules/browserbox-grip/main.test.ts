@@ -26,6 +26,7 @@ import {
 
 const TOKEN = "0123456789abcdef0123456789abcdef";
 const KEY = "TEST-GRIP-KEY";
+const EXISTING_ID = "00112233445566778899aabbccddeeff";
 const MODULE_DIR = ".coder-modules/dosaygo/browserbox-grip";
 
 let testDir: string;
@@ -135,16 +136,16 @@ beforeEach(() => {
   gripPath = join(testDir, MODULE_DIR, "bin/gripui");
   mkdirSync(binDir);
   writeFileSync(traceFile, "");
-  writeFileSync(machineIdFile, "shared-image-id\n");
+  writeFileSync(machineIdFile, `${EXISTING_ID}\n`);
   // Only these real commands are reachable; everything else has to be a stub.
   for (const cmd of [
     "bash",
+    "cat",
     "chmod",
     "cut",
     "env",
     "grep",
     "gzip",
-    "id",
     "ln",
     "mkdir",
     "mktemp",
@@ -162,11 +163,8 @@ beforeEach(() => {
     }
     symlinkSync(resolved, join(binDir, cmd));
   }
-  // The machine running the tests may use systemd; the scripts must see a container.
-  writeExecutable(
-    join(binDir, "cat"),
-    `if [ "\${1:-}" = "/proc/1/comm" ]; then echo sh; else exec "${Bun.which("cat")}" "$@"; fi`,
-  );
+  // The scripts must see a normal user even when the tests run as root.
+  writeExecutable(join(binDir, "id"), "echo 1000");
   // macOS has shasum instead of sha256sum.
   const sha256sum = Bun.which("sha256sum");
   if (sha256sum) {
@@ -363,28 +361,40 @@ describe("start script", () => {
     expect(res.output).not.toContain(TOKEN);
   });
 
-  it("gives the workspace its own stable machine id", async () => {
+  it("creates a missing or empty machine id, the same one each time", async () => {
     stubWorkspace();
     stubGrip({ activated: true });
     const script = await renderScript("start");
-    expect(runScript(script).exitCode).toBe(0);
+    rmSync(machineIdFile);
+    const res = runScript(script);
+    expect(res.exitCode).toBe(0);
+    expect(res.output).toContain("which was missing or empty");
     const machineId = readFileSync(machineIdFile, "utf8");
     expect(machineId).toMatch(/^[0-9a-f]{32}\n$/);
 
-    writeFileSync(traceFile, "");
-    const again = runScript(script);
-    expect(again.exitCode).toBe(0);
-    expect(again.trace).not.toContain("sudo");
+    writeFileSync(machineIdFile, "");
+    expect(runScript(script).exitCode).toBe(0);
     expect(readFileSync(machineIdFile, "utf8")).toBe(machineId);
   });
 
-  it("warns and carries on when the machine id cannot be written", async () => {
+  it("never changes an existing machine id", async () => {
     stubWorkspace();
-    stub("sudo", "exit 1");
     stubGrip({ activated: true });
     const res = runScript(await renderScript("start"));
     expect(res.exitCode).toBe(0);
-    expect(res.output).toContain("will share one Grip activation");
+    expect(res.output).toContain("leaving it unchanged");
+    expect(res.trace).not.toContain("sudo");
+    expect(readFileSync(machineIdFile, "utf8")).toBe(`${EXISTING_ID}\n`);
+  });
+
+  it("warns and carries on when the machine id cannot be created", async () => {
+    stubWorkspace();
+    stub("sudo", "exit 1");
+    stubGrip({ activated: true });
+    rmSync(machineIdFile);
+    const res = runScript(await renderScript("start"));
+    expect(res.exitCode).toBe(0);
+    expect(res.output).toContain("could not be created");
   });
 });
 
