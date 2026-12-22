@@ -1,0 +1,121 @@
+---
+display_name: Grip for BrowserBox
+description: Let a coding agent in the workspace drive the BrowserBox browser with Grip, over the command line or MCP (commercial BYOL)
+icon: ../../../../.icons/browserbox.svg
+verified: false
+tags: [browser, agent, mcp, automation]
+---
+
+# Grip for BrowserBox
+
+[Grip](https://gripui.com) (`gripui`) is a command line tool and MCP server that lets a coding agent use a web browser: it lists the actions on a page as numbers, and the agent picks one. This module installs Grip in the workspace and attaches it to the browser started by the [BrowserBox module](https://registry.coder.com/modules/dosaygo/browserbox). The agent works in the same browser you watch in the BrowserBox app, and the workspace needs no browser of its own.
+
+```tf
+module "browserbox_grip" {
+  count            = data.coder_workspace.me.start_count
+  source           = "registry.coder.com/dosaygo/browserbox-grip/coder"
+  version          = "1.0.0"
+  agent_id         = coder_agent.main.id
+  accept_agreement = true
+  license_key_file = "/run/secrets/grip-license.key"
+}
+```
+
+> [!IMPORTANT]
+> Grip is commercial software. It needs its own license key, separate from the BrowserBox key, and will not connect without one. `accept_agreement = true` accepts the [Grip EULA](https://gripui.com/eula). The Pro Runner plan covers containers, virtual machines and headless use, on up to 3 activations at a time, and each workspace is one activation. See [pricing](https://gripui.com/pricing).
+
+## Requirements
+
+- The [BrowserBox module](https://registry.coder.com/modules/dosaygo/browserbox) in the same workspace, with its own license and a Docker daemon running inside the workspace. If you change `container_name`, `port` or `docker_host` there, set the same value here.
+- An x86_64 Linux workspace with `curl`, `tar` and `sha256sum`. Grip has no Linux arm64 build.
+- A Docker setup where the workspace can reach a container by its own address. That is the normal case for Docker Engine on Linux. It is not the case for rootless Docker.
+- Terraform 1.9 or newer.
+
+## Use it with BrowserBox and Claude Code
+
+The `mcp` output fits the `mcp` input of the [Claude Code module](https://registry.coder.com/modules/coder/claude-code).
+
+```tf
+module "browserbox" {
+  count            = data.coder_workspace.me.start_count
+  source           = "registry.coder.com/dosaygo/browserbox/coder"
+  version          = "1.1.0"
+  agent_id         = coder_agent.main.id
+  accept_agreement = true
+  license_key_file = "/home/coder/.browserbox-license.key"
+}
+
+module "browserbox_grip" {
+  count            = data.coder_workspace.me.start_count
+  source           = "registry.coder.com/dosaygo/browserbox-grip/coder"
+  version          = "1.0.0"
+  agent_id         = coder_agent.main.id
+  accept_agreement = true
+  license_key_file = "/home/coder/.grip-license.key"
+}
+
+module "claude-code" {
+  count    = data.coder_workspace.me.start_count
+  source   = "registry.coder.com/coder/claude-code/coder"
+  version  = "5.5.3"
+  agent_id = coder_agent.main.id
+  mcp      = module.browserbox_grip[0].mcp
+}
+```
+
+For Codex, run `codex mcp add gripui -- gripui mcp` in the workspace.
+
+The Grip profile attached to BrowserBox is called `browserbox`. The MCP tool does not pick it by itself, so tell the agent, for example in `CLAUDE.md` or `AGENTS.md`:
+
+```text
+To use the web browser, call the gripui tool with profile "browserbox".
+Start with ["go", "<url>"], then ["hud"] to see the numbered actions, then ["do", "<number>"], then ["hud"] again.
+```
+
+## Use it from the terminal
+
+An agent without MCP, or a person, can run the same commands in the workspace:
+
+```sh
+gripui --profile browserbox go https://example.com
+gripui --profile browserbox hud  # numbered actions on the page
+gripui --profile browserbox do 1 # act on one
+gripui --profile browserbox hud  # look again
+```
+
+`gripui teach` writes Grip's own usage guide into the skill directories of Claude Code, Codex, Gemini CLI, Copilot and Grok. The module does not run it for you.
+
+If BrowserBox was restarted while the workspace was running, attach Grip again with `~/.coder-modules/dosaygo/browserbox-grip/scripts/start.sh`.
+
+## License key
+
+- `license_key_file` is a path in the workspace; nothing creates the file for you. The BrowserBox module's README shows [a script that writes such a file](https://registry.coder.com/modules/dosaygo/browserbox).
+- `license_key` is passed as the environment variable `GRIP_LICENSE_KEY`. It is stored in Terraform state, and every process in the workspace can read it.
+- With neither, the start script stops with an error. You can then run `gripui license activate <key>` and the start script above by hand. The module does not deactivate a license you activated yourself.
+
+The module activates the key when the workspace starts and deactivates it when the workspace stops. The stop script only runs if your template stops the workspace instead of killing it. With a `docker_container` workspace, set this on the container, or the activation stays in use after a stop:
+
+```tf
+resource "docker_container" "workspace" {
+  destroy_grace_seconds = 330
+}
+```
+
+Grip recognises a machine by `/etc/machine-id` among other things, and container workspaces built from the same image share that file. In a workspace that does not run systemd, the module therefore **replaces `/etc/machine-id`** with an id derived from the Coder workspace id, so that each workspace is its own activation. That needs root or passwordless `sudo`. Without it the script prints a warning, the workspaces share one activation, and stopping one ends it for the others.
+
+## Security
+
+- Grip gets full control of the BrowserBox browser, including any site you are signed in to there. Everything that runs as the workspace user can use it, not only your agent.
+- Grip connects to BrowserBox's engine port (`port` + 1) on the container's own address. The module publishes no port. BrowserBox answers there only with its login token.
+- The token is passed to `gripui` as a command argument and saved in Grip's profile in the home directory. The module does not print it.
+
+## Network access
+
+- `github.com` and its release download host, during install, for Grip 6.5.3. The archive is checked against a pinned SHA-256. To use a mirror or another version, set `download_url` and `download_sha256` together.
+- Grip's license service, for activation and validation.
+
+## What was tested
+
+On 2026-12-22, on Ubuntu 24.04 x86_64 (Docker 27.5.1) with BrowserBox 21.1.9 started by the BrowserBox module's own script: the install script; the start script waiting for a restarting BrowserBox and reaching its login page and engine port on the container's address (with a stand-in for the `gripui` binary); and, separately, Grip 6.3.2 on another machine driving that BrowserBox over a tunnel, from the terminal and through `gripui mcp`.
+
+Not tested yet: this module in a running Coder workspace, with a license key, on a Kubernetes template, or with rootless Docker.
