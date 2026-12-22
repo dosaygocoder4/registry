@@ -118,4 +118,6 @@ If the workspace's `/etc/machine-id` is missing or empty, the start script creat
 
 On 2026-12-22, on Ubuntu 24.04 x86_64 (Docker 27.5.1) with BrowserBox 21.1.9 started by the BrowserBox module's own script: the install script; the start script waiting for a restarting BrowserBox and reaching its login page and engine port on the container's address (with a stand-in for the `gripui` binary); and, separately, Grip 6.3.2 on another machine driving that BrowserBox over a tunnel, from the terminal and through `gripui mcp`.
 
-Not tested yet: this module in a running Coder workspace, with a license key, on a Kubernetes template, or with rootless Docker.
+On the same day, in a Docker workspace on Coder 2.40.2 (Ubuntu 24.04 x86_64, Docker 29.10.2, image `codercom/enterprise-base:ubuntu`), without a Grip license key: the install, the `/etc/machine-id` step with the file present, missing and empty, the start script ending with its license error (Coder then marks the workspace's startup script as failed), and the stop script.
+
+Not tested yet: this module with a license key in a Coder workspace, on a Kubernetes template, or with rootless Docker.
