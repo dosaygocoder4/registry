@@ -21,6 +21,8 @@ module "browserbox_grip" {
 }
 ```
 
+![Workspace terminal: the Grip license check passes, then Grip opens example.com in BrowserBox and lists its link](../../.images/browserbox-grip.png)
+
 > [!IMPORTANT]
 > Grip is commercial software. It needs its own license key, separate from the BrowserBox key, and will not connect without one. `accept_agreement = true` accepts the [Grip EULA](https://gripui.com/eula). The Pro Runner plan covers containers, virtual machines and headless use, on up to 3 activations at a time. Each running workspace is one activation: see [License key](#license-key). See [pricing](https://gripui.com/pricing).
 
@@ -94,6 +96,24 @@ If BrowserBox was restarted while the workspace was running, attach Grip again w
 - `license_key` is passed as the environment variable `GRIP_LICENSE_KEY`. It is stored in Terraform state, and every process in the workspace can read it.
 - With neither, the start script stops with an error. You can then run `gripui license activate <key>` and the start script above by hand. The module does not deactivate a license you activated yourself.
 
+To use `license_key`, pass it from a sensitive template variable, so that the key is not written in the template:
+
+```tf
+variable "grip_license_key" {
+  type      = string
+  sensitive = true
+}
+
+module "browserbox_grip" {
+  count            = data.coder_workspace.me.start_count
+  source           = "registry.coder.com/dosaygo/browserbox-grip/coder"
+  version          = "1.0.0"
+  agent_id         = coder_agent.main.id
+  accept_agreement = true
+  license_key      = var.grip_license_key
+}
+```
+
 The module activates the key when the workspace starts and deactivates it when the workspace stops. The stop script only runs if your template stops the workspace instead of killing it. With a `docker_container` workspace, set this on the container, or the activation stays in use after a stop:
 
 ```tf
@@ -106,6 +126,18 @@ Grip counts activations by `/etc/machine-id` and the path of the home directory.
 
 To keep the id that came with the image, set `per_workspace_machine_id = false`. The start script then only creates a missing or empty id.
 
+```tf
+module "browserbox_grip" {
+  count                    = data.coder_workspace.me.start_count
+  source                   = "registry.coder.com/dosaygo/browserbox-grip/coder"
+  version                  = "1.0.0"
+  agent_id                 = coder_agent.main.id
+  accept_agreement         = true
+  license_key_file         = "/run/secrets/grip-license.key"
+  per_workspace_machine_id = false
+}
+```
+
 > [!NOTE]
 > With `per_workspace_machine_id = false`, workspaces with the same id share one activation. When a second one activates, it takes over the activation of the first, and the license service then refuses to renew the first. Grip has to renew every 5 hours. To avoid that, empty the file at the start of the container's entrypoint, before the Coder agent starts: `sudo truncate -s 0 /etc/machine-id`.
 
@@ -117,8 +149,32 @@ To keep the id that came with the image, set `per_workspace_machine_id = false`.
 
 ## Network access
 
-- `github.com` and its release download host, during install, for Grip 6.5.3. The archive is checked against a pinned SHA-256. To use a mirror or another version, set `download_url` and `download_sha256` together.
-- Grip's license service, for activation and validation.
+The workspace needs HTTPS access to these hosts:
+
+| Host                                   | When                                                                 | What for                                              |
+| -------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------- |
+| `github.com`                           | Install                                                              | Grip 6.5.3 release archive                            |
+| `release-assets.githubusercontent.com` | Install                                                              | Where GitHub redirects that download                  |
+| `gripui.com`                           | Workspace start and stop, and at least every 5 hours while Grip runs | License activation, validation, renewal, deactivation |
+
+The BrowserBox container loads the web pages, not Grip.
+
+The archive is checked against a pinned SHA-256. If the workspace cannot reach GitHub, copy the archive to a server it can reach and set `download_url` and `download_sha256` together. This is the checksum of the Grip 6.5.3 archive:
+
+```tf
+module "browserbox_grip" {
+  count            = data.coder_workspace.me.start_count
+  source           = "registry.coder.com/dosaygo/browserbox-grip/coder"
+  version          = "1.0.0"
+  agent_id         = coder_agent.main.id
+  accept_agreement = true
+  license_key_file = "/run/secrets/grip-license.key"
+  download_url     = "https://artifacts.example.com/gripui/v6.5.3/gripui-linux-x64.tar.gz"
+  download_sha256  = "5cdd46a33970474b535ab6f281f91b9f026d9846b6921482c3852960ac62aa89"
+}
+```
+
+There is no mirror for the license service, so the module does not work in a fully air-gapped workspace.
 
 ## What was tested
 
