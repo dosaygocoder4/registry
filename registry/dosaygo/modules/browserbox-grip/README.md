@@ -22,7 +22,7 @@ module "browserbox_grip" {
 ```
 
 > [!IMPORTANT]
-> Grip is commercial software. It needs its own license key, separate from the BrowserBox key, and will not connect without one. `accept_agreement = true` accepts the [Grip EULA](https://gripui.com/eula). The Pro Runner plan covers containers, virtual machines and headless use, on up to 3 activations at a time. Workspaces with different `/etc/machine-id` values are one activation each. Workspaces with the same id share one activation, and only the last one to start can renew it: see [License key](#license-key). See [pricing](https://gripui.com/pricing).
+> Grip is commercial software. It needs its own license key, separate from the BrowserBox key, and will not connect without one. `accept_agreement = true` accepts the [Grip EULA](https://gripui.com/eula). The Pro Runner plan covers containers, virtual machines and headless use, on up to 3 activations at a time. Each running workspace is one activation: see [License key](#license-key). See [pricing](https://gripui.com/pricing).
 
 ## Requirements
 
@@ -102,13 +102,12 @@ resource "docker_container" "workspace" {
 }
 ```
 
-If the workspace's `/etc/machine-id` is missing or empty, the start script creates it, as systemd does on first boot (this needs root or passwordless `sudo`), and it never changes an existing id.
+Grip counts activations by `/etc/machine-id` and the path of the home directory. Some images ship with a fixed id, and `codercom/enterprise-base:ubuntu` does, so all workspaces built from it would look like the same machine. The start script therefore writes an id made from the Coder workspace id to `/etc/machine-id`, the same one on every start. This needs root or passwordless `sudo`. Without it, the script logs a warning and carries on with the id that is there.
 
-Grip counts activations by that id and the path of the home directory. Some images ship with a fixed one, and `codercom/enterprise-base:ubuntu` does, so all workspaces built from it look like the same machine. When a second one activates, it takes over the activation of the first, and the license service then refuses to renew the first. Grip has to renew every 5 hours. If you run more than one workspace from such an image, empty the file at the start of the container's entrypoint, before the Coder agent starts, and the start script gives each workspace its own id:
+To keep the id that came with the image, set `per_workspace_machine_id = false`. The start script then only creates a missing or empty id.
 
-```sh
-sudo truncate -s 0 /etc/machine-id
-```
+> [!NOTE]
+> With `per_workspace_machine_id = false`, workspaces with the same id share one activation. When a second one activates, it takes over the activation of the first, and the license service then refuses to renew the first. Grip has to renew every 5 hours. To avoid that, empty the file at the start of the container's entrypoint, before the Coder agent starts: `sudo truncate -s 0 /etc/machine-id`.
 
 ## Security
 
@@ -130,6 +129,7 @@ On the same day, in a Docker workspace on Coder 2.40.2 (Ubuntu 24.04 x86_64, Doc
 On 2026-12-23, on Coder 2.40.2 (Ubuntu 24.04 x86_64, Docker 28.5.2, Sysbox 0.7.2, image `codercom/enterprise-base:ubuntu`), with license keys:
 
 - One workspace with both modules, BrowserBox 21.1.6 and Grip 6.5.3: Grip attached to BrowserBox, opened example.com and followed its link, from the terminal and through `gripui mcp`. `coder stop` gave the activation back.
-- Two workspaces with the same Grip key and this module only, without BrowserBox. With the image's own `/etc/machine-id` they shared one activation: `gripui license validate` was refused in the first workspace after the second had started. Stopping the first left the activation in use, and stopping the second gave it back. With `/etc/machine-id` emptied in the entrypoint they had different ids and used two activations, and each stop gave one back.
+- Two workspaces with the same Grip key and this module only, without BrowserBox and without a change to the template. They had different ids and used two activations, and `gripui license validate` passed in both after both had started. Stopping the first gave its activation back, so a stopped workspace does not hold one. After its next start it had the same `/etc/machine-id` as before and a new activation, and the second still validated.
+- Earlier the same day, two workspaces with the image's own `/etc/machine-id`, which is what `per_workspace_machine_id = false` leaves in place: they shared one activation, and `gripui license validate` was refused in the first workspace after the second had started. Two more, with the file emptied in the entrypoint, used two activations. This was run before the variable existed.
 
 Not tested yet: a Kubernetes template, or rootless Docker.
