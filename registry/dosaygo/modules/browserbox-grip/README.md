@@ -22,7 +22,7 @@ module "browserbox_grip" {
 ```
 
 > [!IMPORTANT]
-> Grip is commercial software. It needs its own license key, separate from the BrowserBox key, and will not connect without one. `accept_agreement = true` accepts the [Grip EULA](https://gripui.com/eula). The Pro Runner plan covers containers, virtual machines and headless use, on up to 3 activations at a time, and each workspace is one activation. See [pricing](https://gripui.com/pricing).
+> Grip is commercial software. It needs its own license key, separate from the BrowserBox key, and will not connect without one. `accept_agreement = true` accepts the [Grip EULA](https://gripui.com/eula). The Pro Runner plan covers containers, virtual machines and headless use, on up to 3 activations at a time. Workspaces with different `/etc/machine-id` values are one activation each. Workspaces with the same id share one activation, and only the last one to start can renew it: see [License key](#license-key). See [pricing](https://gripui.com/pricing).
 
 ## Requirements
 
@@ -30,6 +30,7 @@ module "browserbox_grip" {
 - An x86_64 Linux workspace with `curl`, `tar` and `sha256sum`. Grip has no Linux arm64 build.
 - A Docker setup where the workspace can reach a container by its own address. That is the normal case for Docker Engine on Linux. It is not the case for rootless Docker.
 - Terraform 1.9 or newer.
+- Sysbox 0.7.0 or newer, if the workspace runs its Docker daemon with Sysbox. With 0.6.7 and Docker 28.5.2, the BrowserBox container did not start; 0.7.2 worked.
 
 ## Use it with BrowserBox and Claude Code
 
@@ -103,6 +104,12 @@ resource "docker_container" "workspace" {
 
 If the workspace's `/etc/machine-id` is missing or empty, the start script creates it, as systemd does on first boot (this needs root or passwordless `sudo`), and it never changes an existing id.
 
+Grip counts activations by that id and the path of the home directory. Some images ship with a fixed one, and `codercom/enterprise-base:ubuntu` does, so all workspaces built from it look like the same machine. When a second one activates, it takes over the activation of the first, and the license service then refuses to renew the first. Grip has to renew every 5 hours. If you run more than one workspace from such an image, empty the file at the start of the container's entrypoint, before the Coder agent starts, and the start script gives each workspace its own id:
+
+```sh
+sudo truncate -s 0 /etc/machine-id
+```
+
 ## Security
 
 - Grip gets full control of the BrowserBox browser, including any site you are signed in to there. Everything that runs as the workspace user can use it, not only your agent.
@@ -120,4 +127,9 @@ On 2026-12-22, on Ubuntu 24.04 x86_64 (Docker 27.5.1) with BrowserBox 21.1.9 sta
 
 On the same day, in a Docker workspace on Coder 2.40.2 (Ubuntu 24.04 x86_64, Docker 29.10.2, image `codercom/enterprise-base:ubuntu`), without a Grip license key: the install, the `/etc/machine-id` step with the file present, missing and empty, the start script ending with its license error (Coder then marks the workspace's startup script as failed), and the stop script.
 
-Not tested yet: this module with a license key in a Coder workspace, on a Kubernetes template, or with rootless Docker.
+On 2026-12-23, on Coder 2.40.2 (Ubuntu 24.04 x86_64, Docker 28.5.2, Sysbox 0.7.2, image `codercom/enterprise-base:ubuntu`), with license keys:
+
+- One workspace with both modules, BrowserBox 21.1.6 and Grip 6.5.3: Grip attached to BrowserBox, opened example.com and followed its link, from the terminal and through `gripui mcp`. `coder stop` gave the activation back.
+- Two workspaces with the same Grip key and this module only, without BrowserBox. With the image's own `/etc/machine-id` they shared one activation: `gripui license validate` was refused in the first workspace after the second had started. Stopping the first left the activation in use, and stopping the second gave it back. With `/etc/machine-id` emptied in the entrypoint they had different ids and used two activations, and each stop gave one back.
+
+Not tested yet: a Kubernetes template, or rootless Docker.
