@@ -361,40 +361,68 @@ describe("start script", () => {
     expect(res.output).not.toContain(TOKEN);
   });
 
-  it("creates a missing or empty machine id, the same one each time", async () => {
+  it("replaces the image's machine id with the workspace's own, the same one each time", async () => {
     stubWorkspace();
     stubGrip({ activated: true });
     const script = await renderScript("start");
-    rmSync(machineIdFile);
-    const res = runScript(script);
+    let res = runScript(script);
     expect(res.exitCode).toBe(0);
-    expect(res.output).toContain("which was missing or empty");
+    expect(res.output).toContain("to this workspace's own id");
     const machineId = readFileSync(machineIdFile, "utf8");
     expect(machineId).toMatch(/^[0-9a-f]{32}\n$/);
+    expect(machineId).not.toBe(`${EXISTING_ID}\n`);
 
-    writeFileSync(machineIdFile, "");
+    // A rebuilt container starts from the image's id again.
+    writeFileSync(machineIdFile, `${EXISTING_ID}\n`);
     expect(runScript(script).exitCode).toBe(0);
     expect(readFileSync(machineIdFile, "utf8")).toBe(machineId);
+
+    writeFileSync(traceFile, "");
+    res = runScript(script);
+    expect(res.output).toContain("already has this workspace's id");
+    expect(res.trace).not.toContain("sudo");
   });
 
-  it("never changes an existing machine id", async () => {
+  it("creates a missing or empty machine id, also with per_workspace_machine_id off", async () => {
     stubWorkspace();
     stubGrip({ activated: true });
-    const res = runScript(await renderScript("start"));
+    for (const setting of ["true", "false"]) {
+      const script = await renderScript("start", {
+        per_workspace_machine_id: setting,
+      });
+      rmSync(machineIdFile);
+      expect(runScript(script).exitCode).toBe(0);
+      const machineId = readFileSync(machineIdFile, "utf8");
+      expect(machineId).toMatch(/^[0-9a-f]{32}\n$/);
+
+      writeFileSync(machineIdFile, "");
+      expect(runScript(script).exitCode).toBe(0);
+      expect(readFileSync(machineIdFile, "utf8")).toBe(machineId);
+    }
+  });
+
+  it("keeps an existing machine id with per_workspace_machine_id off", async () => {
+    stubWorkspace();
+    stubGrip({ activated: true });
+    const res = runScript(
+      await renderScript("start", { per_workspace_machine_id: "false" }),
+    );
     expect(res.exitCode).toBe(0);
     expect(res.output).toContain("leaving it unchanged");
     expect(res.trace).not.toContain("sudo");
     expect(readFileSync(machineIdFile, "utf8")).toBe(`${EXISTING_ID}\n`);
   });
 
-  it("warns and carries on when the machine id cannot be created", async () => {
+  it("warns once and carries on when the machine id cannot be written", async () => {
     stubWorkspace();
-    stub("sudo", "exit 1");
+    stub("sudo", "echo 'sudo: a password is required' >&2; exit 1");
     stubGrip({ activated: true });
-    rmSync(machineIdFile);
     const res = runScript(await renderScript("start"));
     expect(res.exitCode).toBe(0);
-    expect(res.output).toContain("could not be created");
+    expect(res.output).toContain("Warning: could not write");
+    expect(res.output).not.toContain("a password is required");
+    expect(res.output).toContain("Grip is attached to BrowserBox");
+    expect(readFileSync(machineIdFile, "utf8")).toBe(`${EXISTING_ID}\n`);
   });
 });
 

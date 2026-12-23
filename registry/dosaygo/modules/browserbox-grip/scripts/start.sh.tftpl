@@ -7,6 +7,7 @@ ARG_DOCKER_HOST='${ARG_DOCKER_HOST}'
 ARG_LICENSE_KEY_FILE='${ARG_LICENSE_KEY_FILE}'
 ARG_CONNECT_TIMEOUT='${ARG_CONNECT_TIMEOUT}'
 ARG_WORKSPACE_ID='${ARG_WORKSPACE_ID}'
+ARG_PER_WORKSPACE_MACHINE_ID='${ARG_PER_WORKSPACE_MACHINE_ID}'
 
 MODULE_DIR="$${HOME}/.coder-modules/dosaygo/browserbox-grip"
 GRIP="$${MODULE_DIR}/bin/gripui"
@@ -22,21 +23,23 @@ if [ ! -x "$${GRIP}" ]; then
   exit 1
 fi
 
-# Grip identifies a machine by /etc/machine-id, which many container images ship without. Create it only when it is
-# missing or empty, as systemd does on first boot; never change an existing id. The id is derived from the Coder
-# workspace id, so it is the same each time this workspace's container is rebuilt.
-if [ -s "$${MACHINE_ID_FILE}" ]; then
+# Grip counts activations by /etc/machine-id. Many container images ship without one, or with a fixed one that every
+# workspace built from the image would share. The id is derived from the Coder workspace id, so it is the same each time
+# this workspace's container is rebuilt. With per_workspace_machine_id = false, only a missing or empty id is created.
+machine_id="$(printf 'coder-workspace:%s' "$${ARG_WORKSPACE_ID}" | sha256sum | cut -c1-32)"
+if [ -s "$${MACHINE_ID_FILE}" ] && [ "$${ARG_PER_WORKSPACE_MACHINE_ID}" != "true" ]; then
   echo "$${MACHINE_ID_FILE} already has an id; leaving it unchanged."
+elif [ "$(cat "$${MACHINE_ID_FILE}" 2>/dev/null)" = "$${machine_id}" ]; then
+  echo "$${MACHINE_ID_FILE} already has this workspace's id."
 else
-  machine_id="$(printf 'coder-workspace:%s' "$${ARG_WORKSPACE_ID}" | sha256sum | cut -c1-32)"
   as_root=(sudo -n)
   if [ "$(id -u)" = "0" ]; then
     as_root=(env)
   fi
-  if echo "$${machine_id}" | "$${as_root[@]}" tee "$${MACHINE_ID_FILE}" >/dev/null; then
-    echo "Created $${MACHINE_ID_FILE}, which was missing or empty."
+  if echo "$${machine_id}" | "$${as_root[@]}" tee "$${MACHINE_ID_FILE}" >/dev/null 2>&1; then
+    echo "Set $${MACHINE_ID_FILE} to this workspace's own id."
   else
-    echo "Warning: $${MACHINE_ID_FILE} is missing or empty and could not be created (needs root or passwordless sudo)." >&2
+    echo "Warning: could not write this workspace's own id to $${MACHINE_ID_FILE} (needs root or passwordless sudo); workspaces with the same id share one Grip activation." >&2
   fi
 fi
 

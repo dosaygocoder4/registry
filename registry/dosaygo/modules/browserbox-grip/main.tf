@@ -94,6 +94,12 @@ variable "connect_timeout" {
   }
 }
 
+variable "per_workspace_machine_id" {
+  description = "Give each workspace its own /etc/machine-id, derived from the Coder workspace id and the same on every start, so that each workspace is its own Grip activation. Replaces an id that came with the image; needs root or passwordless sudo. Set to false to keep an existing id."
+  type        = bool
+  default     = true
+}
+
 variable "download_url" {
   description = "URL of the gripui Linux x86_64 release archive. Override together with download_sha256 to use a mirror or another version."
   type        = string
@@ -133,12 +139,13 @@ locals {
   })
 
   start_script = templatefile("${path.module}/scripts/start.sh.tftpl", {
-    ARG_CONTAINER_NAME   = var.container_name
-    ARG_PORT             = tostring(var.port)
-    ARG_DOCKER_HOST      = var.docker_host
-    ARG_LICENSE_KEY_FILE = var.license_key_file
-    ARG_CONNECT_TIMEOUT  = tostring(var.connect_timeout)
-    ARG_WORKSPACE_ID     = data.coder_workspace.me.id
+    ARG_CONTAINER_NAME           = var.container_name
+    ARG_PORT                     = tostring(var.port)
+    ARG_DOCKER_HOST              = var.docker_host
+    ARG_LICENSE_KEY_FILE         = var.license_key_file
+    ARG_CONNECT_TIMEOUT          = tostring(var.connect_timeout)
+    ARG_WORKSPACE_ID             = data.coder_workspace.me.id
+    ARG_PER_WORKSPACE_MACHINE_ID = tostring(var.per_workspace_machine_id)
   })
 
   stop_script = templatefile("${path.module}/scripts/stop.sh.tftpl", {

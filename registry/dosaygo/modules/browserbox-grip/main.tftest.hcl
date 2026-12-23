@@ -28,6 +28,11 @@ run "defaults" {
   }
 
   assert {
+    condition     = strcontains(local.start_script, "ARG_PER_WORKSPACE_MACHINE_ID='true'")
+    error_message = "Each workspace must get its own machine id by default."
+  }
+
+  assert {
     condition     = coder_script.stop.run_on_stop
     error_message = "The stop script must run when the workspace stops."
   }
